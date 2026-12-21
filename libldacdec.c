@@ -131,6 +131,9 @@ static int decodeBand( frame_t *this, BitReaderCxt *br )
     LOG("nbrBands:        %d\n", this->nbrBands );
     ReadInt( br, LDAC_FLAGBITS ); // unused
 
+    if (this->nbrBands > LDAC_MAXNBANDS) {
+        return -1;
+    }
     this->quantizationUnitCount = ga_nqus_ldac[this->nbrBands];
     return 0;
 }
@@ -159,6 +162,11 @@ static int decodeGradient( frame_t *this, BitReaderCxt *br )
     }
     
     this->gradientBoundary = ReadInt( br, LDAC_NADJQUBITS );
+    if (this->gradientStartUnit > this->gradientEndUnit ||
+        this->gradientEndUnit > LDAC_MAXNQUS ||
+        this->gradientBoundary > this->quantizationUnitCount) {
+        return -1;
+    }
     return 0;
 }
 
@@ -269,6 +277,8 @@ static void calculatePrecisions( channel_t *this )
     for( int i=0; i<frame->quantizationUnitCount; ++i )
     {
         this->precisionsFine[i] = 0;
+        if( this->precisions[i] > LDAC_MAXIDWL1 + LDAC_MAXIDWL2 )
+            this->precisions[i] = LDAC_MAXIDWL1 + LDAC_MAXIDWL2;
         if( this->precisions[i] > LDAC_MAXIDWL1 )
         {
             this->precisionsFine[i] = this->precisions[i] - LDAC_MAXIDWL1;
@@ -376,6 +386,11 @@ int decodeScaleFactors( frame_t *this, BitReaderCxt *br, int channelNbr )
         else
             decodeScaleFactor2( channel, br );
     }
+    for( int i=0; i<this->quantizationUnitCount; ++i )
+    {
+        if( channel->scaleFactors[i] < 0 || channel->scaleFactors[i] >= 32 )
+            return -1;
+    }
     return 0;
 }
 
@@ -433,6 +448,10 @@ static int decodeFrame( frame_t *this, BitReaderCxt *br )
     this->frameLength = ReadInt( br, LDAC_FRAMELEN2BITS ) + 1;
     this->frameStatus = ReadInt( br, LDAC_FRAMESTATBITS );
     
+    if (this->channelConfigId >= (int)(sizeof(channelConfigIdToChannelCount) / sizeof(channelConfigIdToChannelCount[0])) ||
+        this->sampleRateId >= (int)(sizeof(sampleRateIdToSamplesPower) / sizeof(sampleRateIdToSamplesPower[0]))) {
+        return -1;
+    }
     this->channelCount = channelConfigIdToChannelCount[this->channelConfigId];
     this->frameSamplesPower = sampleRateIdToSamplesPower[this->sampleRateId];
     this->frameSamples = 1<<this->frameSamplesPower;
@@ -464,14 +483,15 @@ int ldacDecode( ldacdec_t *this, uint8_t *stream, int16_t *pcm, int *bytesUsed )
    
     for( int block = 0; block<gaa_block_setting_ldac[frame->channelConfigId][1]; ++block )
     {
-        decodeBand( frame, br );
-        decodeGradient( frame, br );
+        if (decodeBand(frame, br) < 0 || decodeGradient(frame, br) < 0)
+            return -1;
         calculateGradient( frame );
         
         for( int i=0; i<frame->channelCount; ++i )
         {
             channel_t *channel = &frame->channels[i];
-            decodeScaleFactors( frame, br, i );
+            if (decodeScaleFactors(frame, br, i) < 0)
+                return -1;
             calculatePrecisionMask( channel ); 
             calculatePrecisions( channel );
 

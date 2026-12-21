@@ -204,7 +204,7 @@ void scaleSpectrum(channel_t* this)
 	{
         const int startSubBand = ga_isp_ldac[i];
         const int endSubBand   = ga_isp_ldac[i+1];
-        if( this->scaleFactors[i] > 0 )
+        if( this->scaleFactors[i] > 0 && this->scaleFactors[i] < (int)(sizeof(spectrumScale) / sizeof(spectrumScale[0])) )
         {
 	       for (int sb = startSubBand; sb < endSubBand; sb++)
 		   {
